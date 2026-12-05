@@ -41,9 +41,9 @@ authentication by default.
     plus **RP-Initiated Logout OP on v0.1.19** ([OIDC](https://openid.net/certification/certified-openid-connect-implementations/?cache=2026-10-23),
     [logout](https://openid.net/certification/certified-openid-providers-for-logout-profiles/)).
     The accepted submissions used the hosted conformance suite (release v5.3.3).
-    Separately, the self-hosted release v5.3.2 engineering matrix passes 43 test
-    plans, 612 modules and 31,000+ conditions with 0 failures and 0 unexpected
-    warnings. Every [release](https://github.com/issuerd/issuerd/releases) ships
+    Separately, the self-hosted release v5.3.4 engineering matrix passes 43 test
+    plans, 612 modules and 31,000+ conditions with 0 unexpected failures and 0
+    unexpected warnings. Every [release](https://github.com/issuerd/issuerd/releases) ships
     an attested conformance report bundle. Advanced OAuth 2.1 capabilities included:
     PAR, JAR/JARM, RAR, DPoP, CIBA, token exchange, dynamic client registration.
   </Card>
@@ -54,8 +54,8 @@ authentication by default.
     documented in `tests/KEYCLOAK_DIFFS.md`.
   </Card>
   <Card title="Fast and small" icon="rocket">
-    Faster than Keycloak 26.7 in every measured k6 scenario — up to 7.8× the
-    throughput, ~6× less memory, and an 8.7× smaller image. One self-contained
+    Faster than Keycloak 26.7 in every measured k6 scenario — up to 7.5× the
+    throughput, ~6.3× less memory, and a 7.5× smaller image. One self-contained
     Rust binary; `#! [forbid(unsafe_code)]` across the whole workspace.
   </Card>
   <Card title="Scales horizontally" icon="server">
@@ -67,8 +67,15 @@ authentication by default.
     First-class support for agentic workloads: DPoP sender-constrained tokens,
     RFC 8693 token exchange with per-call audience/scope attenuation — scoped
     credentials per tool call — and CIBA step-up approval that keeps a
-    human-in-the-loop (HITL) over high-risk operations. End-to-end MCP guides
-    and recorded demos included.
+    human-in-the-loop (HITL) over high-risk operations. The built-in MCP server
+    provides 71 curated administration and self-service tools with exact-operation
+    approval for high-impact writes. End-to-end guides and recorded demos included.
+  </Card>
+  <Card title="SPIFFE workload identity (preview)" icon="padlock">
+    Opt-in <a href="/spiffe-jwt-client-auth/">SPIFFE JWT-SVID client authentication</a>
+    with exact provider/subject mappings, CA-verified trust bundles, replay controls,
+    and cluster-aware cache policy. X509-SVID, WIT-SVID, mTLS, and SPIRE replacement
+    are outside this preview.
   </Card>
   <Card title="Federation &amp; MFA included" icon="padlock">
     LDAP, Active Directory, and Kerberos/SPNEGO user federation; identity brokering

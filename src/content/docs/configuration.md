@@ -26,7 +26,9 @@ implemented in `crates/issuerd-server/src/config.rs` and the daemon startup path
 - [[cache]](#cache)
 - [[oauth]](#oauth)
 - [[dpop]](#dpop)
+- [[mcp]](#mcp)
 - [[crypto.key_encryption]](#cryptokey_encryption)
+- [[spiffe]](#spiffe)
 - [[outbound_http]](#outbound_http)
 - [[themes]](#themes)
 - [[smtp]](#smtp)
@@ -74,9 +76,9 @@ Configuration is assembled from three layers, later layers winning:
    (`ISSUERD_CLUSTER__NODE_ID` in `docker-compose.cluster.yml`), so the same
    file can be mounted into every node.
 
-> **Warning:** list-valued keys (`cors.allowed_origins`, `proxy.trusted_proxies`,
-> `cluster.redis_nodes`) cannot be expressed reliably as a single environment
-> variable — set them in the config file (the cluster guide documents
+> **Warning:** list-valued keys (`cors.allowed_origins`, `mcp.allowed_origins`,
+> `proxy.trusted_proxies`, `cluster.redis_nodes`) cannot be expressed reliably
+> as a single environment variable — set them in the config file (the cluster guide documents
 > `cluster.redis_nodes` as TOML-only, see [CLUSTERING.md](/clustering/)).
 
 Behavioral notes:
@@ -104,12 +106,12 @@ issuer_url = "http://localhost:8080"
 ```
 
 The root `issuerd.toml` in the repository is a working example of this rig.
-With in-memory (or JSON-file) storage the `master` realm is bootstrapped
+With in-memory, JSON-file, or SQLite storage the `master` realm is bootstrapped
 automatically on first start (admin user `admin`, password from
 `bootstrap_admin_password` or randomly generated and printed once to stderr;
 the root rig pins `admin`/`admin`); see [getting-started.md](/getting-started/).
 
-**Production (PostgreSQL + Redis, TLS terminated at a proxy):**
+**Shared production (PostgreSQL + Redis, TLS terminated at a proxy):**
 
 ```toml
 bind       = "0.0.0.0"
@@ -130,6 +132,21 @@ config). With PostgreSQL, automatic master-realm bootstrap does **not** run —
 define `master` in a provision file (see `examples/provision.demo.yaml` and
 [provisioning.md](/provisioning/)) or create it via the Admin API.
 
+**Self-contained production (one node, no external DB):**
+
+```toml
+bind       = "0.0.0.0"
+port       = 8080
+issuer_url = "https://idp.example.com"
+
+[storage.sqlite]
+path = "/var/lib/issuerd/issuerd.db"
+```
+
+Create the parent directory and restrict it to the service account before the
+first boot. SQLite gets the automatic `master` bootstrap and migrations; do
+not enable cluster mode.
+
 ## Root keys
 
 | Key | Type | Default | Description |
@@ -139,7 +156,7 @@ define `master` in a provision file (see `examples/provision.demo.yaml` and
 | `issuer_url` | string (URL) | `"http://localhost:8080"` | Public base URL of this server. See the deep-dive below. |
 | `redis` | string (URL), optional | unset | Single Redis node, e.g. `"redis://localhost:6379"` (`rediss://` for TLS). Unset ⇒ in-process ephemeral cache. Overridden by `cluster.redis_nodes` when that list is non-empty. |
 | `provision` | path, optional | unset | Provision file (YAML/TOML/JSON by extension) applied **exactly once** at startup — a marker is claimed in storage before applying, so restarts and concurrent first boots skip it. Relative paths resolve against the working directory. A missing/unreadable file logs an error and boot continues. Format: [provisioning.md](/provisioning/). |
-| `bootstrap_admin_password` | string, optional | unset | Password of the `admin` user the in-memory/JSON-file first-boot bootstrap seeds into the `master` realm (only when no realm exists yet). Unset or empty ⇒ a random password is generated and printed **once** to stderr (not through the log output). Prefer the `ISSUERD_BOOTSTRAP_ADMIN_PASSWORD` environment variable over writing it into the file; environment values are parsed like TOML values, so quote one that would read as a number, boolean, or array (`ISSUERD_BOOTSTRAP_ADMIN_PASSWORD='"12345"'`) — unquoted, it fails the boot with `config load failed`. Ignored by PostgreSQL storage, which has no automatic bootstrap. |
+| `bootstrap_admin_password` | string, optional | unset | Password of the `admin` user the in-memory/JSON-file/SQLite first-boot bootstrap seeds into the `master` realm (only when no realm exists yet). Unset or empty ⇒ a random password is generated and printed **once** to stderr (not through the log output). Prefer the `ISSUERD_BOOTSTRAP_ADMIN_PASSWORD` environment variable over writing it into the file; environment values are parsed like TOML values, so quote one that would read as a number, boolean, or array (`ISSUERD_BOOTSTRAP_ADMIN_PASSWORD='"12345"'`) — unquoted, it fails the boot with `config load failed`. Ignored by PostgreSQL storage, which has no automatic bootstrap. |
 
 ### About `issuer_url`
 
@@ -176,10 +193,11 @@ all).
 |---|---|---|---|
 | In-memory (default) | *(omit the section)* | None — empty on every boot | Development, tests, demos |
 | PostgreSQL | `[storage.postgres]` + `url` | Durable, shared between nodes | Production, clusters |
+| SQLite | `[storage.sqlite]` + `path` | Durable, single node | Production without an external DB, edge sites, branches, homelabs |
 | JSON file | `[storage.json_file]` + `path` | Durable, single node | Manual testing, small single-node rigs |
 
 ```toml
-# PostgreSQL — recommended for production.
+# PostgreSQL — recommended for shared production deployments and clusters.
 [storage.postgres]
 url = "postgres://issuerd:issuerd_secret@localhost:5432/issuerd"
 ```
@@ -192,7 +210,33 @@ url = "postgres://issuerd:issuerd_secret@localhost:5432/issuerd"
   nodes via the shared `signing_keys` table.
 
 ```toml
-# JSON file — full-state snapshot persistence.
+# SQLite — embedded production storage for one node; no database service.
+[storage.sqlite]
+path = "/var/lib/issuerd/issuerd.db"
+```
+
+- SQLite runs in WAL mode with `synchronous=FULL`, foreign-key enforcement, a
+  five-second busy timeout, and four pooled connections. Writes also retry each
+  statement a bounded number of times before returning `temporarily_unavailable`.
+  Multi-statement writes use immediate transactions; operation-bound MCP grants
+  retain the same atomic consume/mutate/result semantics as PostgreSQL.
+- The daemon creates the database file but not its parent directory. Relative
+  paths resolve against the daemon's working directory. On Unix the database,
+  `-wal`, and `-shm` files are created and maintained with owner-only `0600`
+  permissions. Keep them on a local filesystem and protect backups equally.
+- Independent, append-only migrations run automatically at boot and by
+  `issuerd provision`. Migration 019 adds Unicode-normalized user search columns,
+  backfilled on boot, so username/email search is case-insensitive beyond ASCII.
+  A fresh empty file gets the automatic `master` realm bootstrap, like JSON.
+- SQLite is strictly single-node: `cluster.enabled = true` is rejected. Use
+  PostgreSQL when more than one daemon process or host must share state.
+- `[crypto.key_encryption]` remains PostgreSQL-only. SQLite signing keys are
+  plaintext at rest, so protect the database at the filesystem level. Back up
+  with `VACUUM INTO` or stop the daemon and copy the file — see
+  [backup-and-upgrade.md](/backup-and-upgrade/).
+
+```toml
+# JSON file — full-state snapshot persistence for manual testing.
 [storage.json_file]
 path = "issuerd-data.json"
 ```
@@ -200,13 +244,13 @@ path = "issuerd-data.json"
 - The entire state is loaded from the file at boot and **rewritten in full on
   every write**, serialized through a global lock — correct but slow, so it is
   meant for manual testing and single-node rigs, not production traffic.
-- Like in-memory, it triggers the automatic master-realm bootstrap on first
-  start.
+- Like in-memory and SQLite, it triggers the automatic master-realm bootstrap
+  on first start.
 
 > **Note:** with in-memory storage, JWT signing keys are generated per boot,
-> so all outstanding tokens are invalidated by a restart. The JSON-file
-> backend persists them in its snapshot; with PostgreSQL they live in the
-> shared `signing_keys` table — both survive restarts and redeploys.
+> so all outstanding tokens are invalidated by a restart. Every durable backend
+> persists them: PostgreSQL and SQLite in the `signing_keys` table, JSON in its
+> snapshot.
 
 ## [tls]
 
@@ -481,6 +525,81 @@ or expired. RFC 9449 defines no discovery metadata for nonce support, so none
 is advertised — clients discover the requirement from the
 `use_dpop_nonce`/`DPoP-Nonce` signals.
 
+## [mcp]
+
+MCP (Model Context Protocol) surface. The flag gates three pieces:
+
+- The read-only MCP endpoint at `POST /realms/{realm}/mcp`, with 15 curated
+  tools, dual-era stateless transport, exact audience/provenance and DPoP
+  enforcement, and distributed invocation limits. See
+  [mcp-server.md](/mcp-server/) for the complete contract and client rigs.
+- RFC 9728 protected-resource metadata. The bare
+  `GET /.well-known/oauth-protected-resource` is an explicit
+  `resource_metadata` alias for the **master** realm, not origin-level
+  metadata. The canonical per-realm URL is
+  `GET /.well-known/oauth-protected-resource/{issuer-path}/realms/{realm}/mcp`
+  (the issuer path is empty when `issuer_url` has no path prefix). Metadata is
+  served only for canonical realm names; legacy UUID aliases and mismatched
+  paths answer 404.
+- RFC 8707 resource indicators at the authorization endpoint (plain,
+  PAR-pushed, and JAR request-object requests) and the token endpoint's
+  `authorization_code` / `refresh_token` grants. The allowlist holds exactly
+  one canonical realm-name value per realm — `{issuer_url}/realms/{realm}/mcp`,
+  compared byte-for-byte. Each request may carry at most one `resource`;
+  repeated values are rejected with `invalid_target` before query/form maps
+  can collapse them. A granted resource becomes the access token's `aud`
+  (`[client_id, resource]`, client id first) and trusted `resource` claim for
+  resource-server validation, and rides the refresh token as a `resource`
+  claim. Code redemption may restate it, omit it (inherit), or
+  introduce it when the code carried none; refresh may only restate or omit.
+  Every other grant refuses `resource` when MCP is enabled.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `enabled` | boolean | `false` | Master switch for the MCP surface. While `false` the MCP and metadata routes answer `404` (indistinguishable from an unknown realm). Supported authorization/code/refresh flows carrying `resource` fail closed with `invalid_target`; legacy token-exchange requests keep their historical ignore behavior. Requests without `resource` are unchanged. |
+| `require_dpop` | boolean | `true` | Require DPoP-bound tokens and proofs. Set `false` only for explicit Bearer compatibility; strict operation-bound step-up still requires DPoP. |
+| `invocation_rate_limit_per_minute` | integer | `60` | Distributed tool-invocation allowance for each client and subject per minute. |
+| `allowed_origins` | list of strings | `[]` | Exact browser origins allowed at the MCP transport. Empty rejects every present `Origin` when validation is enforced; non-browser requests without `Origin` remain supported. Set list values in the config file, not through a single environment variable. |
+| `step_up.enabled` | boolean | `false` | Independent `[mcp.step_up]` rollout gate for operation-bound behavior; it does not follow `[mcp].enabled`. Enable only after every cluster node and approval route supports it. |
+
+```toml
+[mcp]
+enabled = false
+require_dpop = true
+invocation_rate_limit_per_minute = 60
+allowed_origins = []
+
+[mcp.step_up]
+enabled = false
+```
+
+Environment equivalents include `ISSUERD_MCP__ENABLED`,
+`ISSUERD_MCP__REQUIRE_DPOP`,
+`ISSUERD_MCP__INVOCATION_RATE_LIMIT_PER_MINUTE`, and
+`ISSUERD_MCP__STEP_UP__ENABLED`.
+
+The document advertises the realm issuer URL as the authorization server, only
+`mcp:read` as the minimal basic scope, the actual DPoP requirement, and the
+DPoP proof-signing algorithms (identical to
+`dpop_signing_alg_values_supported` in the OIDC discovery document). Strict
+DPoP omits `bearer_methods_supported`; explicit Bearer compatibility
+advertises only `["header"]`. Runtime scope challenges name the exact ordinary
+scopes for the attempted operation and may therefore include `mcp:write`
+without advertising it as a basic PRM scope. Operation-bound approval uses a
+separate authentication challenge, not a general `mcp:step_up` scope challenge.
+When MCP is enabled, its scopes require an administrator's explicit optional assignment:
+anonymous DCR rejects them in either scope list, and Admin API, provisioning,
+and realm-default paths reject default assignments. With MCP disabled, legacy
+custom scope names keep the previous default∪optional behavior.
+
+Before enabling MCP, every cluster node must run the resource-aware version
+(older nodes drop `resource` when rotating refresh tokens), and legacy custom
+MCP scope definitions must be reconciled. Startup validates existing scopes
+and assignments and aborts on mapper/role-bearing custom scopes, default
+assignments, or open-registered clients carrying MCP scopes. MCP-disabled
+legacy deployments do not run this validation and keep booting unchanged. See
+[backup-and-upgrade.md](/backup-and-upgrade/).
+
 ## [crypto.key_encryption]
 
 Envelope encryption for the cluster-wide JWT **signing keys at rest**
@@ -536,36 +655,56 @@ Environment equivalents: `ISSUERD_CRYPTO__KEY_ENCRYPTION__KEY_ID` and
   re-encrypts the rows under the new KEK. Verify with
   `SELECT DISTINCT kek_kid FROM signing_keys`, then drop the `previous_keys`
   entry. Full procedure in [backup-and-upgrade.md](/backup-and-upgrade/).
-- **PostgreSQL-only**: with the in-memory or JSON-file backends the section is
-  ignored (boot WARN) — protect JSON snapshots at the filesystem level; they
-  hold plaintext keys by design (dev/manual-test backend).
+- **PostgreSQL-only**: with in-memory, JSON-file, or SQLite storage the section is
+  ignored (boot WARN). JSON snapshots and SQLite databases hold plaintext keys by
+  design; protect them and their backups at the filesystem level.
 - **Memory-hygiene limits**: decrypted key material is zeroized on drop
   (`StoredSigningKey`, the keystore's retired keys, and transient buffers).
   What cannot be zeroized is the resident signing key while it is in use and
   the internal copies `ring`/`jsonwebtoken` make per sign call — the guarantee
   is "no additional long-lived plaintext copies beyond the resident key".
 
+## [spiffe]
+
+Optional preview of SPIFFE JWT-SVID client authentication. The section is disabled by default; existing providers and clients remain inert until both the server flag and exact provider/client mappings are configured.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `enabled` | boolean | `false` | Enables SPIFFE discovery, client resolution, and bundle retrieval. Disabled nodes do no reverse-subject lookup or outbound SPIFFE fetch. |
+| `max_assertion_lifetime_secs` | integer `1..=3600` | `600` | Caps remaining assertion lifetime, age when `iat` exists, and total `iat`→`exp` lifetime. Providers may reduce, not increase, it. |
+| `allow_keycloak_subject_lookup` | boolean | `true` | Enables unique reverse-subject lookup when `client_id` is omitted. Explicit and direct-SPIFFE-ID resolution remain available when false. |
+
+```toml
+[spiffe]
+enabled = true
+max_assertion_lifetime_secs = 600
+allow_keycloak_subject_lookup = true
+```
+
+Environment overrides use `ISSUERD_SPIFFE__ENABLED` and `ISSUERD_SPIFFE__MAX_ASSERTION_LIFETIME_SECS`. Keep values identical on all nodes. The dedicated [SPIFFE operations guide](/spiffe-jwt-client-auth/) covers provider attributes, `https_web` CA trust, replay/cache behavior, rotation, and rollback.
+
 ## [outbound_http]
 
 Trust roots for **outbound** HTTPS calls. Issuerd talks to other servers when
 it fetches identity-provider metadata and JWKS documents, client `jwks_url`
 documents and pairwise `sector_identifier_uri` documents, and when it delivers
-back-channel logout notifications. All of these ride reqwest/rustls with the
-public webpki root store; a deployment behind a private CA (corporate TLS
-inspection, an internal CA, a hermetic test rig) adds its roots here.
+back-channel logout notifications or [webhook events](/webhooks/). All of these
+ride reqwest/rustls with the public webpki root store; a deployment behind a
+private CA (corporate TLS inspection, an internal CA, a hermetic test rig) adds
+its roots here.
 
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `extra_ca_bundle` | path | unset | PEM file with additional root CA certificates (the file may hold several). **Additive** to the public roots. A missing file, unparseable content, or a bundle with zero valid certificates aborts the boot — fail closed, so a typo never silently falls back to public roots only. |
-| `allow_private_addresses` | bool | `false` | **Test rigs only.** Lifts the public-IP check of the SSRF-guarded outbound fetches (client `jwks_url` documents, pairwise `sector_identifier_uri` documents, JAR-by-reference `request_uri` objects), so they may dial private/loopback/link-local addresses — e.g. the hermetic OIDC conformance network. The https-only scheme check, the no-redirect policy, the body-size cap, and the timeout stay enforced. **Never enable in production**: that check is what keeps those attacker-influenced URLs from probing the internal network. |
-| `allow_private_identity_providers` | bool | `false` | **Breaking default — set it for an IdP on the internal network.** By default the identity-broker calls — discovery, JWKS, token, userinfo, and the admin `test-connection` probe — only dial publicly routable addresses: every address a hostname resolves to, and every redirect hop, is checked (an IdP address that is private, loopback, link-local, CGNAT or otherwise non-public is refused as "identity provider unreachable"), so an admin who can configure an identity provider (`manage-realm` in any realm, master included) cannot aim server-side requests at the internal network. `http` and `https` IdPs both work, and redirects between public hosts are followed. When an outbound proxy is set through `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`, the IdP host is resolved and checked locally before the proxied request (it must resolve on this host) and only same-host redirects are followed; without such variables, IdP calls do not use OS-configured proxies. Set `true` (internal Keycloak/ADFS, Keycloak in Docker, a `localhost` dev IdP) to restore the unrestricted behaviour — enabling it hands that reach back to every such admin. Responses are capped at 1 MiB in both modes. Independent of `allow_private_addresses`. |
+| `allow_private_addresses` | bool | `false` | **Trusted internal endpoints and test rigs only.** Lifts the public-IP check for SSRF-guarded outbound calls: client `jwks_url`, pairwise `sector_identifier_uri`, JAR-by-reference `request_uri`, back-channel logout, and [webhook](/webhooks/) delivery. Private, loopback, and link-local HTTPS endpoints then become reachable. HTTPS, no-redirect, body-size caps, and timeouts stay enforced. This setting grants every client or realm configuration that can influence those URLs access to the internal network; do not enable it for untrusted flows. |
+| `allow_private_identity_providers` | bool | `false` | **Breaking default — set it for an IdP on the internal network.** By default the identity-broker calls — discovery, JWKS, token, userinfo, and the admin `test-connection` probe — only dial publicly routable addresses: every address a hostname resolves to, and every redirect hop, is checked (an IdP address that is private, loopback, link-local, CGNAT or otherwise non-public is refused as "identity provider unreachable"), so an admin who can configure an identity provider (`manage-realm` in any realm, master included) cannot aim server-side requests at the internal network. Only `https` IdPs work by default, and redirects never downgrade HTTPS to HTTP. Set `allow_private_identity_providers = true` for an internal development IdP that needs plain HTTP; otherwise redirects between public HTTPS hosts are followed. When an outbound proxy is set through `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`, the IdP host is resolved and checked locally before the proxied request (it must resolve on this host) and only same-host redirects are followed; without such variables, IdP calls do not use OS-configured proxies. Set `true` (internal Keycloak/ADFS, Keycloak in Docker, a `localhost` dev IdP) to restore the unrestricted behaviour — enabling it hands that reach back to every such admin. Responses are capped at 1 MiB in both modes. Independent of `allow_private_addresses`. |
 
 ```toml
 [outbound_http]
 extra_ca_bundle = "/etc/issuerd/corp-root-ca.pem"
 ```
 
-Environment equivalent: `ISSUERD_OUTBOUND_HTTP__EXTRA_CA_BUNDLE`, `ISSUERD_OUTBOUND_HTTP__ALLOW_PRIVATE_IDENTITY_PROVIDERS`, and `ISSUERD_OUTBOUND_HTTP__ALLOW_PRIVATE_ADDRESSES` for the test-rig flag.
+Environment equivalent: `ISSUERD_OUTBOUND_HTTP__EXTRA_CA_BUNDLE`, `ISSUERD_OUTBOUND_HTTP__ALLOW_PRIVATE_IDENTITY_PROVIDERS`, and `ISSUERD_OUTBOUND_HTTP__ALLOW_PRIVATE_ADDRESSES` for the private-endpoint flag.
 
 ## [themes]
 
@@ -582,10 +721,20 @@ built-in default theme at `themes/issuerd`.
   directory; assets are served at `/realms/{realm}/theme/{path}`.
 - Fallback is per file: anything a custom theme does not provide is served
   from the built-in `issuerd` theme, so a custom theme only ships the files
-  it overrides (e.g. just `login.css`). The default theme's `login.css` is
+  it overrides (e.g. just `login.css`). The default theme's `login.css` and
+  tab icons (`favicon.svg` for light, `favicon-dark.svg` for dark mode) are
   also compiled into the binary, so deployments without a mounted themes
-  directory (the container image, `cargo install`) still serve it; a
-  `{themes.dir}/issuerd/login.css` on disk takes precedence when present.
+  directory (the container image, `cargo install`) still serve them; a
+  `{themes.dir}/issuerd/` file on disk takes precedence when present.
+- **Tab branding.** The login page and every server-rendered login-flow page
+  (consent, OTP/email-code/WebAuthn challenges, required actions,
+  registration, reset-credentials) take their tab icon from the theme route:
+  a custom theme drops `favicon.svg` (and optionally `favicon-dark.svg`)
+  into its directory and every realm using it shows that icon in the tab bar
+  and history. The login page's tab title is the realm display name next to
+  the localized "Sign In" (`Sign In · Amana`); a bundle key
+  `login.pageTitle` overrides it entirely — `{0}` expands to the display
+  name, and a template without the placeholder is used verbatim.
 - A theme may also carry `messages_{locale}.json` bundles that merge over the
   built-in login/email translations — see the next section.
 
@@ -602,8 +751,9 @@ overrides the keys it defines:
 
 1. built-in English (compiled in, always complete — the canonical key list is
    the source-tree `crates/issuerd-server/i18n/messages_en.json`),
-2. built-in `{locale}` (compiled in; shipped locales: `en`, `de`, `zh` — the
-   `zh` bundle is Simplified-script Chinese and serves every `zh-*` region),
+2. built-in `{locale}` (compiled in; shipped locales: `en`, `de`, `fr`,
+   `pt-BR`, `zh` — `pt-BR` is Brazilian Portuguese, `fr` serves every `fr-*`
+   region, and `zh` is Simplified-script Chinese and serves every `zh-*` region),
 3. theme English override (`{themes.dir}/{theme}/messages_en.json`),
 4. theme locale override (`{themes.dir}/{theme}/messages_{locale}.json`),
 5. theme full-tag override (`messages_{locale-with-region}.json`, e.g.
@@ -636,7 +786,7 @@ Admin API / provision YAML realm keys `internationalization_enabled`,
 `supported_locales`, `default_locale` (see [provisioning.md](/provisioning/)).
 
 To add a locale, drop a `messages_<locale>.json` into a theme directory —
-e.g. `{themes.dir}/issuerd/messages_fr.json` with `{ "login.title": "Connexion" }` —
+e.g. `{themes.dir}/issuerd/messages_es.json` with `{ "login.title": "Iniciar sesión" }` —
 then enable internationalization on the realm and add the locale to its
 supported locales (it appears in the console checkbox list automatically).
 To refine a locale for one region, add a full-tag bundle next to it —
@@ -776,11 +926,13 @@ key_path  = "certs/issuerd.test.internal.key"  # PEM private key
 
 # ---- Storage ---------------------------------------------------------------
 # Omit [storage] entirely for the in-memory default (dev only, empty per boot).
-# Alternative: [storage.json_file] path = "issuerd-data.json" (single-node).
+# Alternatives:
+#   [storage.sqlite] path = "/var/lib/issuerd/issuerd.db" (production single-node)
+#   [storage.json_file] path = "issuerd-data.json" (manual-test single-node)
 [storage.postgres]
 url = "postgres://issuerd:issuerd_secret@localhost:5433/issuerd"
 # Migrations run automatically at boot. With PostgreSQL, create the master
-# realm via the provision file — automatic bootstrap only covers in-memory/json.
+# realm via the provision file — automatic bootstrap covers in-memory/JSON/SQLite.
 
 # ---- Logging ---------------------------------------------------------------
 # Honored at startup; RUST_LOG and -v/-q flags take precedence (see [logging]).
@@ -837,6 +989,22 @@ auth_code_ttl_secs = 600        # authorization-code redemption window; 10-600, 
 mode = "disabled"               # server-provided proof nonces: "disabled" | "supported" | "required"
 lifetime_secs = 30              # single-use nonce TTL; 5-300
 
+# ---- MCP ----------------------------------------------------------------------
+# Groundwork for the MCP endpoint: gates the RFC 9728 protected-resource
+# metadata routes (/.well-known/oauth-protected-resource — MCP clients read it
+# to discover the authorization server) and RFC 8707 resource indicators (the
+# `resource` parameter; the only allowlisted value is the realm's MCP resource
+# URI). The routes 404 and supported flows reject `resource` while disabled;
+# legacy token exchange keeps its historical ignore behavior.
+[mcp]
+enabled = false
+require_dpop = true
+invocation_rate_limit_per_minute = 60
+allowed_origins = []                # empty = reject every present Origin; non-browser clients omit Origin
+
+[mcp.step_up]
+enabled = false                     # independent operation-bound rollout gate
+
 # ---- Signing-key encryption at rest ------------------------------------------
 # Omitted = signing keys stored in PLAINTEXT in PostgreSQL (startup WARN).
 # Uncomment to envelope-encrypt them (AES-256-GCM; KEK from env, never the DB).
@@ -850,7 +1018,7 @@ lifetime_secs = 30              # single-use nonce TTL; 5-300
 # key_base64 = "..."
 
 # ---- Outbound HTTP ----------------------------------------------------------
-# Omitted = outbound HTTPS (IdP/JWKS/sector fetches, back-channel logout)
+# Omitted = outbound HTTPS (IdP/JWKS/sector fetches, back-channel logout, webhooks)
 # trusts the public webpki roots only. Add a bundle for private-CA endpoints;
 # a bad path/empty bundle aborts the boot.
 # [outbound_http]

@@ -1,11 +1,11 @@
 ---
 title: "Provisioning"
-description: "This document describes Issuerd's declarative provisioning: a YAML, TOML, or JSON file (\"provision file\") that seeds realms, roles, groups, clients, users, identity providers, and authentication…"
+description: "This document describes Issuerd's declarative provisioning: a YAML, TOML, or JSON file (\"provision file\") that seeds realms, roles, groups, clients, users, identity providers, webhook…"
 ---
 
 This document describes Issuerd's declarative provisioning: a YAML, TOML, or JSON
 file ("provision file") that seeds realms, roles, groups, clients, users, identity
-providers, and authentication flow configs into a fresh — or partially seeded —
+providers, webhook subscriptions, and authentication flow configs into a fresh — or partially seeded —
 deployment. It is written for system operators who install and maintain Issuerd.
 For the server configuration file that points at a provision file, see
 [configuration.md](/configuration/); for a guided first boot, see
@@ -73,9 +73,10 @@ provision = "provision.yaml"   # relative paths resolve against the working dire
 
 During startup (in `ServerState::from_config`, `crates/issuerd-server/src/state.rs`),
 after storage initialization and after the automatic master-realm bootstrap (for the
-in-memory/JSON backends), the daemon loads and applies the file once. On subsequent
-restarts the marker is already present and the file is ignored entirely — leaving
-the `provision` key in place is harmless.
+in-memory/JSON/SQLite backends), the daemon loads and applies the file once. On subsequent
+restarts an `applied` marker causes the file to be ignored entirely — leaving
+the `provision` key in place is harmless. Failed attempts clear their in-progress
+marker and are eligible to run again after the error is fixed.
 
 > **Warning:** Provisioning problems are **not fatal** at daemon startup. A missing
 > or unparsable file logs `failed to load provision config` at **ERROR** level; a
@@ -93,8 +94,8 @@ issuerd provision -c issuerd.toml --file provision.yaml
 The command reads the server configuration only to learn which storage to connect
 to (`-c` defaults to `issuerd.toml` in the working directory), then:
 
-1. Connects to the configured storage — for PostgreSQL it also runs pending schema
-   migrations first (`src/main.rs`).
+1. Connects to the configured storage — for PostgreSQL and SQLite it also runs pending
+   schema migrations first (`src/main.rs`).
 2. Applies the provision file exactly once (same marker mechanism as the daemon).
 3. Exits. Unlike the daemon, errors propagate: the process exits non-zero, so it is
    safe to gate deployments on it in scripts and CI.
@@ -159,7 +160,7 @@ Entities are applied in a fixed order regardless of how the lists are arranged i
 the file (`crates/issuerd-server/src/provisioner.rs`):
 
 ```
-realms → roles → clients → groups → users → identity_providers → flow_configs
+realms → roles → clients → groups → users → identity_providers → webhooks → flow_configs
 ```
 
 Groups are applied **after clients** so that group `client_roles` mappings can
@@ -167,7 +168,8 @@ resolve the clients they reference.
 
 Every entity is skipped with a log warning if it already exists — realms by name,
 roles and groups by name within the realm, clients by `client_id` within the realm,
-users by username, identity providers by alias, flow configs by alias. Provisioning
+users by username, identity providers by alias, webhook subscriptions by URL,
+flow configs by alias. Provisioning
 **creates missing entities only; it never updates existing ones.**
 
 ### Built-in clients per realm
@@ -309,10 +311,16 @@ groups:
 | `optional_scopes` | list\<string\> | `[]` | Scopes the client may request optionally. |
 | `consent_required` | bool | `false` | Require a user consent screen. |
 | `full_scope_allowed` | bool | `true` | When `true`, tokens contain the user's full role set; when `false`, only scope mappings apply. |
+| `service_accounts_enabled` | bool | `false` | Back `client_credentials` with a service-account user whose role mappings flow into tokens. The user is created on first use. |
+| `service_account_realm_roles` | list\<string\> | `[]` | Realm role names assigned to the client's service account. The service-account user is created eagerly (not on first use) and `service_accounts_enabled` is implied. Unknown roles are skipped with a warning. Applied only when the client is first created. |
+| `service_account_client_roles` | map\<string, list\<string\>\> | `{}` | Client role names assigned to the client's service account, keyed by `client_id`. Same semantics as `service_account_realm_roles`; unknown clients or roles are skipped with a warning. |
+| `attributes` | map\<string, string\> | `{}` | Free-form client attributes stored verbatim. List-valued attributes such as `post_logout_redirect_uris` and `request_uris` are JSON-encoded strings. Values support `${ENV}` substitution. |
 
-The protocol is always `openid-connect`. Not settable here: service accounts,
-protocol mappers, client roles, client-scope assignments beyond the two scope
-lists — use the Admin API.
+The protocol is always `openid-connect`. Not settable here: protocol mappers,
+client role definitions, client-scope assignments beyond the two scope lists —
+use the Admin API. (`service_account_client_roles` only *assigns* client roles
+that already exist on the target client — itself provisioned earlier in the
+file, pre-existing, or created out of band.)
 
 ```yaml
 clients:
@@ -329,7 +337,29 @@ clients:
     optional_scopes: [email]
     consent_required: false
     full_scope_allowed: true
+    service_accounts_enabled: true
+    attributes:
+      logo_uri: https://app.example.com/logo.svg
+      policy_uri: https://app.example.com/policy
+      tos_uri: https://app.example.com/terms
+      post_logout_redirect_uris: '["https://app.example.com/logged-out"]'
+      token.exchange.enabled: "true"
+
+  # A daemon client: the service account is created eagerly with the listed
+  # roles, so no bootstrap-admin step is needed before it can call the Admin API.
+  - realm: master
+    client_id: directory-sync
+    public_client: false
+    secret: ${SYNC_SECRET}
+    service_account_realm_roles: [view-users, view-realm, view-clients, manage-clients]
+    service_account_client_roles:
+      some-client: [some-role]
 ```
+
+Attribute keys and values are operator-controlled and stored verbatim; validation
+specific to open dynamic client registration does not apply here. Like every other
+client field, attributes are applied only when the client is first created. Changing
+the map later does not update an existing client, even under a new provision marker.
 
 > **Note:** A confidential client provisioned without `secret` ends up with a random
 > secret that appears nowhere in your configuration — retrieve or rotate it via the
@@ -411,6 +441,35 @@ identity_providers:
       priority: "1"
 ```
 
+### webhooks
+
+Declares realm webhook subscriptions. The secret is required and is used for
+HMAC-SHA256 signatures; it is never returned by the Admin API or logged. See
+[webhooks.md](/webhooks/) for the payload, filters, retry, and delivery model.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `realm` | string | required | Owning realm name. |
+| `url` | string | required | Absolute HTTPS endpoint, without userinfo or a fragment. |
+| `secret` | string | required | Shared secret for HMAC-SHA256. Supply it via `${ENV}` rather than committing it. |
+| `enabled` | bool | `true` | Enables delivery independently of local audit retention. |
+| `event_types` | list | `["*"]` | Filters such as `USER.LOGIN`, `USER.REGISTER`, or `ADMIN.USER.CREATE`. |
+| `include_representation` | bool | `false` | Includes admin representation only when the realm and subscription both allow it. |
+
+```yaml
+webhooks:
+  - realm: myrealm
+    url: ${ISSUERD_WEBHOOK_URL}
+    secret: ${ISSUERD_WEBHOOK_SECRET}
+    enabled: true
+    event_types: [USER.LOGIN, USER.REGISTER, ADMIN.USER.CREATE]
+    include_representation: false
+```
+
+Provisioning skips an existing subscription with the same URL. It creates missing
+subscriptions only and never rotates an existing secret or changes filters;
+perform those changes through the Admin API.
+
 ### flow_configs
 
 Registers a custom authentication flow. Built-in flows (browser, registration) are
@@ -462,7 +521,7 @@ config) use the Admin API.
 
 The automatic master-realm bootstrap (`bootstrap_master_realm` in
 `crates/issuerd-server/src/state.rs`) runs at daemon startup **only** when the storage
-backend is in-memory or JSON-file **and** no realms exist yet. It creates:
+backend is in-memory, JSON-file, or SQLite **and** no realms exist yet. It creates:
 
 - the `master` realm with user `admin`, password `bootstrap_admin_password` from the
   server config (or `ISSUERD_BOOTSTRAP_ADMIN_PASSWORD`) — unset or empty ⇒ a random
@@ -472,7 +531,7 @@ backend is in-memory or JSON-file **and** no realms exist yet. It creates:
   `admin`,
 - the built-in `admin-cli` and `account-console` clients.
 
-It runs **before** the provisioner, so with the in-memory/JSON backends a provision
+It runs **before** the provisioner, so with the in-memory/JSON/SQLite backends a provision
 file that also defines `master` finds the realm (and possibly the `admin` user)
 already present and skips those entries, while still applying any remaining roles,
 clients, and users from the file.
@@ -490,19 +549,23 @@ If the daemon is already running against such a database, fix it out-of-band wit
 ## Re-runs and idempotency
 
 The `marker:` key (default `"default"`) names a record in storage that tracks
-whether the file has been applied. With PostgreSQL the marker lives in the
-`provision_markers` table (`crates/issuerd-storage/migrations/004_provision_markers.sql`);
-with JSON-file storage it is part of the snapshot; with in-memory storage it lives
-and dies with the process.
+whether the file has been applied. PostgreSQL and SQLite keep it in the
+`provision_markers` table (their respective `004_provision_markers.sql` migrations),
+with an atomic insert-if-absent claim; with JSON-file storage it is part of the
+snapshot; with in-memory storage it lives and dies with the process.
 
-- **Marker claimed before applying.** The provisioner atomically claims the marker
-  *first*, then applies the entities. This makes concurrent first boots safe (two
-  cluster nodes starting against an empty database cannot both provision) — but it
-  also means **a failed run leaves the marker claimed**. Re-running with the same
-  marker after a failure is a no-op; you must fix the file and either bump the
-  marker (e.g. `marker: my-deployment-v2`) or wipe the storage and start over.
-- **Daemon restart:** with a durable backend the marker exists, so the `provision`
-  file is skipped entirely — admin changes are never overwritten. With the
+- **Marker claimed before applying, completed only after success.** The provisioner
+  atomically claims an `in_progress` marker, then applies the entities and records
+  `applied` only after every step succeeds. Another node waits for the active attempt
+  instead of treating it as complete. After 60 seconds an unchanged `in_progress`
+  marker fails the wait visibly rather than silently skipping provisioning. A failed
+  attempt deletes its marker, so fixing the file and retrying with the same marker is
+  safe; there is no need to bump the marker or wipe storage after an ordinary error.
+  If the process was interrupted, verify that no node is still provisioning, then
+  remove the stale marker or choose a new marker name. Entities already created by
+  the interrupted attempt are skipped, never overwritten.
+- **Daemon restart:** with a durable backend an `applied` marker causes the `provision`
+  file to be skipped entirely — admin changes are never overwritten. With the
   **in-memory** backend the marker vanishes on restart, so provisioning re-applies
   on every boot; this is harmless because existing entities are skipped per-entity.
 - **Provisioning twice with a different marker:** the file is applied again, but
@@ -609,12 +672,15 @@ issuerd daemon -c issuerd.toml
 
 ## Common pitfalls
 
-- **Provisioning "didn't do anything" on the second attempt.** The marker is
-  claimed *before* entities are applied, so an aborted or failed first run blocks
-  all retries with the same marker. Fix the file, bump `marker:` (or wipe the
-  storage), and check the startup log for `provision failed` /
-  `failed to load provision config` — the daemon logs these at ERROR level and
-  keeps booting, which makes silent half-provisioning easy to miss.
+- **Provisioning "didn't do anything" on the second attempt.** Older versions
+  recorded failures as `applied`, so a retry was skipped; use a new marker once
+  after upgrading if you hit that failure. Current failed attempts clear their
+  marker, allowing a same-marker retry after you fix the file. A process crash
+  can leave an `in_progress` marker: after checking that no node is still
+  provisioning, remove it or choose a new marker. In every case, check the
+  startup log for `provision failed` / `failed to load provision config` — the
+  daemon logs these at ERROR level and keeps booting, which makes partial
+  provisioning easy to miss.
 - **Typo in a `realm:` reference.** All cross-references resolve by realm *name*
   (never the UUID). A reference to a nonexistent realm aborts the whole run with
   `realm '<name>' not found` — and because of the marker behavior above, leaves a

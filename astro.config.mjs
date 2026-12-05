@@ -82,13 +82,22 @@ export default defineConfig({
           items: [
             { slug: 'administration' },
             { slug: 'client-integration', label: 'Client integration' },
+            { slug: 'webhooks', label: 'Webhooks' },
           ],
         },
         {
           label: 'Agentic & MCP workloads',
           items: [
+            { slug: 'mcp-server', label: 'MCP server' },
             { slug: 'agentic-iam-mcp', label: 'Agentic IAM: MCP tool calls' },
             { slug: 'ciba-step-up', label: 'Human step-up with CIBA' },
+          ],
+        },
+        {
+          label: 'Engineering & evidence',
+          items: [
+            { slug: 'mcp-exact-operation-approval', label: 'One approval, one exact operation' },
+            { slug: 'openid-conformance', label: 'OpenID conformance & certification' },
           ],
         },
         {
@@ -97,6 +106,7 @@ export default defineConfig({
             { slug: 'user-federation', label: 'User federation' },
             { slug: 'ldap-group-mapping', label: 'LDAP group mapping' },
             { slug: 'identity-brokering', label: 'Identity brokering' },
+            { slug: 'spiffe-jwt-client-auth', label: 'SPIFFE JWT-SVID (preview)' },
           ],
         },
         {

@@ -28,7 +28,7 @@ Issuerd exposes three probe routes (registered in `crates/issuerd-server/src/rou
 
 **Readiness** (`/ready`) performs two real probes, in order:
 
-1. **Storage** — runs `list_realms` against the configured storage backend. With PostgreSQL this is an actual database round-trip (so it catches a dead DB, dropped connections, and missing migrations); with the in-memory or JSON-file backends it is an in-process read that effectively always succeeds.
+1. **Storage** — runs `list_realms` against the configured storage backend. PostgreSQL and SQLite perform a real database query (so it catches a dead DB, dropped connections, and missing migrations); with the in-memory or JSON-file backends it is an in-process read that effectively always succeeds.
 2. **Cache** — runs `get("__ready_probe__")` against the configured `DistributedCache`. With Redis this is a real round-trip to the server; with the in-memory cache it is an in-process read.
 
 The first failing probe short-circuits the response, so the `dependency` field tells you which subsystem is down, and a WARN line — `readiness check failed: storage unreachable` or `readiness check failed: cache unreachable` — is written to the log with the underlying error as a structured `error` field.
@@ -77,7 +77,16 @@ curl -s -w '\n%{http_code}\n' http://localhost:8080/ready
 
 `GET /metrics` serves Prometheus text exposition format (`text/plain; charset=utf-8`) rendered by the `metrics-exporter-prometheus` recorder, which the daemon installs at startup (`crates/issuerd-server/src/routes/system.rs`, `src/main.rs`). If the recorder is not initialized the endpoint returns `404 metrics recorder not initialized`.
 
-> **Warning:** The exporter plumbing is in place, but the current codebase does **not emit any application-level counters, histograms, or gauges** through the `metrics` facade — a scrape today returns an empty exposition with no Issuerd-specific series. Until series are added, build your monitoring on three pillars that do exist: the scrape's own `up` metric, the health probes above (via blackbox-style probing), and the audit-event APIs described below, which carry per-login and per-mutation detail no counter would.
+The SPIFFE preview emits these application-level counters when its authentication paths run:
+
+| Series | Labels | Meaning |
+|---|---|---|
+| `issuerd_spiffe_client_authentication_total` | `outcome="success"`, `"invalid_client"`, or `"temporarily_unavailable"` | Completed SPIFFE client-authentication attempts. |
+| `issuerd_spiffe_bundle_refresh_total` | `outcome="success"` or `"failure"` | Outbound bundle retrieval and cache-update outcomes. |
+| `issuerd_spiffe_forced_kid_refresh_total` | none | Forced refreshes admitted by the unknown-key cooldown. |
+| `issuerd_spiffe_replay_rejection_total` | `reason="missing_jti"` or `"reused_jti"` | Unique-`jti` policy rejections after signature validation. |
+
+Labels are fixed, low-cardinality values. They never contain SPIFFE IDs, client IDs, key IDs, assertions, trust domains, or bundle URLs. Authentication failure logs likewise use only fixed reason codes and pseudonymous identifiers. Other Issuerd application metrics are not currently emitted; the health probes and audit events remain necessary for the signals below.
 
 **Per-node caveat in clusters:** metrics (and the recorder) are per process — there is no aggregation between nodes. Scrape **every node**, not just the load balancer, or you will silently miss all but one backend. See the state-model table in [CLUSTERING.md](/clustering/).
 
@@ -198,6 +207,8 @@ Both require a `view-realm` or `manage-realm` token (see [administration.md](/ad
 | `max` | Page size | `20` |
 
 `events` returns a JSON array of representations: `id`, `time` (Unix timestamp), `event_type`, `realm_id`, `client_id`, `user_id`, `username`, `session_id`, `ip_address`, `details`, `error`. `username` is resolved against the realm's users at query time; when the user no longer exists (deleted, or a federated user never imported) it falls back to the `username` recorded in the event's `details`. `events/count` returns `{"count": N}` for the same filters with pagination ignored — use it for totals and dashboard-style checks.
+
+For the legacy synthetic `client_credentials` subject, `user_id` is null and `details.username` carries the public OAuth `client_id`. A real service-account user keeps its UUID in `user_id`.
 
 > **Note:** The HTTP surface currently filters by event type and date range only — there are no `client`, `user`, or `session` query parameters, even though `client_id`, `user_id`, and `session_id` are returned in each representation. Filter those client-side after fetching.
 

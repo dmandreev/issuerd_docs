@@ -77,7 +77,7 @@ Notes on the table:
 - All six OIDC response types are accepted (`code`, `id_token`, `id_token token`, `code id_token`, `code token`, `code id_token token`); bare `token` is rejected as unsupported (OAuth2-only, not an OIDC type). New integrations should still use the code flow. A `nonce` is REQUIRED whenever an id_token is issued from the authorization endpoint (implicit/hybrid types; OIDC Core §3.2.2.1/§3.3.2.1) — a realm may opt back into accepting nonce-less hybrid requests with the `compat.nonceless_hybrid` realm attribute during migration.
 - The **`password` grant exists** — `grant_type=password` with `username`/`password` against the token endpoint (wrong credentials return `401` with `invalid_grant`) — but it is deliberately **not advertised** in the discovery document. Accounts with an enrolled OTP credential must additionally pass the current code in the `totp` form parameter (Keycloak direct-grant parity; a consumed code cannot be replayed); accounts whose only second factor is a passkey/WebAuthn credential cannot use the grant at all, and accounts with pending required actions are rejected. Do not use it for new integrations: it trains users to hand their password to third parties and bypasses SSO and browser-only factors.
 - The **device-verification endpoint applies the same account policy** as the password grant: federated users are validated against their directory (an active directory rejection is final), OTP-enrolled users must include the current `totp` code, and accounts with pending required actions must finish them in the browser flow first.
-- For `client_credentials`, enable **service accounts** on the client so the issued token is backed by the `service-account-{client_id}` user and carries its role mappings (see the next section).
+- For `client_credentials`, enable **service accounts** on the client so the issued token is backed by its dedicated service-account user and carries its role mappings (see the next section). Ordinary clients use `service-account-{client_id}`; federated SPIFFE clients use `service-account-{client_uuid}` to avoid oversized identifiers and workload-path disclosure.
 
 ## Registering a client
 
@@ -293,6 +293,9 @@ Confidential clients authenticate at the token, PAR, revocation, and introspecti
 | `client_secret_post` | `client_id` + `client_secret` form fields | Default |
 | `private_key_jwt` | `client_assertion` JWT signed with the client's private key | `client_authenticator_type` = `client-jwt` + client JWKS |
 | `client_secret_jwt` | `client_assertion` JWT HMAC-signed with the client secret | `client_authenticator_type` = `client-secret-jwt` |
+| `spiffe_jwt` (preview) | SPIFFE JWT-SVID in `client_assertion` with `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-spiffe` | `client_authenticator_type` = `federated-jwt`, exact SPIFFE provider/subject attributes |
+
+SPIFFE is opt-in through `[spiffe]` and a dedicated identity provider. It supports explicit local client IDs, Keycloak reverse-subject lookup, and the draft direct-SPIFFE-ID form. The sole audience is the canonical realm issuer, and the algorithm subset is RS256/384/512 plus ES256/384. See [SPIFFE JWT-SVID client authentication](/spiffe-jwt-client-auth/) for bundle trust, replay, cluster, and rollback requirements.
 
 Details that bite in practice:
 
