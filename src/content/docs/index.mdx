@@ -14,10 +14,14 @@ hero:
       link: /getting-started/
       icon: right-arrow
       variant: primary
+    - text: Try the live demo
+      link: https://demo.issuerd.org
+      icon: external
+      variant: secondary
     - text: Documentation
       link: /docs-overview/
       icon: open-book
-      variant: secondary
+      variant: minimal
     - text: GitHub
       link: https://github.com/issuerd/issuerd
       icon: github
@@ -34,28 +38,25 @@ least-privilege, short-lived, sender-constrained tokens and phishing-resistant
 authentication by default.
 
 <CardGrid stagger>
-  <Card title="OpenID Certified OIDC/OAuth2" icon="approve-check-circle">
-    <a href="https://openid.net/certification/certified-openid-connect-implementations/?cache=2026-10-23"><img src="/images/openid-certified.jpg" alt="OpenID Certified" width="160" /></a>
+  <Card title="OpenID Certified™" icon="approve-check-circle">
+    <a href="https://openid.net/certification/certified-openid-connect-implementations/?cache=2026-10-23"><img src="/images/openid-certified.jpg" alt="OpenID Certified™" width="160" /></a>
 
-    The official OpenID Foundation registries list **10 OP profiles on v0.1.17**
-    plus **RP-Initiated Logout OP on v0.1.19** ([OIDC](https://openid.net/certification/certified-openid-connect-implementations/?cache=2026-10-23),
-    [logout](https://openid.net/certification/certified-openid-providers-for-logout-profiles/)).
-    The accepted submissions used the hosted conformance suite (release v5.3.3).
-    Separately, the self-hosted release v5.3.4 engineering matrix passes 43 test
-    plans, 612 modules and 31,000+ conditions with 0 unexpected failures and 0
-    unexpected warnings. Every [release](https://github.com/issuerd/issuerd/releases) ships
-    an attested conformance report bundle. Advanced OAuth 2.1 capabilities included:
-    PAR, JAR/JARM, RAR, DPoP, CIBA, token exchange, dynamic client registration.
+    OpenID Certified™ across **11 OP profiles** (v0.1.17/v0.1.19).
+
+    PAR · JAR/JARM · RAR · DPoP · CIBA · Token Exchange · Dynamic Client Registration
   </Card>
   <Card title="Keycloak-compatible" icon="puzzle">
     The realm model, role claims (`realm_access` / `resource_access`), the Admin
     REST API shape, adapter-config downloads, and `kc_idp_hint` behave the way your
     existing Keycloak integrations expect. Every deliberate difference is
     documented in `tests/KEYCLOAK_DIFFS.md`.
+
+    *Keycloak is a trademark of Red Hat, Inc., used here solely to describe
+    compatibility; no affiliation or endorsement is implied.*
   </Card>
   <Card title="Fast and small" icon="rocket">
     Faster than Keycloak 26.7 in every measured k6 scenario — up to 7.5× the
-    throughput, ~6.3× less memory, and a 7.5× smaller image. One self-contained
+    throughput, ~6.3× less idle memory, and a 7.5× smaller image. One self-contained
     Rust binary; `#! [forbid(unsafe_code)]` across the whole workspace.
   </Card>
   <Card title="Scales horizontally" icon="server">
@@ -64,12 +65,12 @@ authentication by default.
     load balancer — a two-node demo stack ships in the repo.
   </Card>
   <Card title="Built for AI agents" icon="star">
-    First-class support for agentic workloads: DPoP sender-constrained tokens,
-    RFC 8693 token exchange with per-call audience/scope attenuation — scoped
-    credentials per tool call — and CIBA step-up approval that keeps a
-    human-in-the-loop (HITL) over high-risk operations. The built-in MCP server
-    provides 71 curated administration and self-service tools with exact-operation
-    approval for high-impact writes. End-to-end guides and recorded demos included.
+    DPoP sender-constrained tokens, RFC 8693 per-call attenuation, and CIBA
+    step-up approval. The built-in realm-scoped MCP server adds 71 curated tools
+    and three redacted resources: ordinary actions stay within roles and scopes,
+    while strict operations require one fresh human approval for one exact
+    operation. Any LLM can participate through a compatible MCP client.
+    [MCP guide](/mcp-server/) · [exact-operation security article](/mcp-exact-operation-approval/).
   </Card>
   <Card title="SPIFFE workload identity (preview)" icon="padlock">
     Opt-in <a href="/spiffe-jwt-client-auth/">SPIFFE JWT-SVID client authentication</a>
@@ -105,6 +106,16 @@ see the [vulnerability reporting policy](/security/#vulnerability-reporting).
     title="Get started"
     href="/getting-started/"
     description="Docker demo stack or build from source — first realm and first token in minutes."
+  />
+  <LinkCard
+    title="One approval, one exact operation"
+    href="/mcp-exact-operation-approval/"
+    description="How the built-in MCP server keeps any model inside server-enforced policy and binds dangerous actions to exact human approval."
+  />
+  <LinkCard
+    title="OIDC conformance & certification"
+    href="/openid-conformance/"
+    description="The 11-profile version matrix, hermetic test environment, hosted evidence, and lessons from the v0.1.19 resubmission."
   />
   <LinkCard
     title="Documentation overview"

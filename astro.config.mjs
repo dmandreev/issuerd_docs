@@ -82,23 +82,21 @@ export default defineConfig({
           items: [
             { slug: 'administration' },
             { slug: 'client-integration', label: 'Client integration' },
-            { slug: 'webhooks', label: 'Webhooks' },
+            { slug: 'webhooks', label: 'Webhook event listeners' },
           ],
         },
         {
           label: 'Agentic & MCP workloads',
           items: [
-            { slug: 'mcp-server', label: 'MCP server' },
+            { slug: 'mcp-server', label: 'Built-in MCP server' },
+            { slug: 'mcp-exact-operation-approval', label: 'Exact-operation approval' },
             { slug: 'agentic-iam-mcp', label: 'Agentic IAM: MCP tool calls' },
             { slug: 'ciba-step-up', label: 'Human step-up with CIBA' },
           ],
         },
         {
-          label: 'Engineering & evidence',
-          items: [
-            { slug: 'mcp-exact-operation-approval', label: 'One approval, one exact operation' },
-            { slug: 'openid-conformance', label: 'OpenID conformance & certification' },
-          ],
+          label: 'Protocol evidence',
+          items: [{ slug: 'openid-conformance', label: 'OIDC conformance & certification' }],
         },
         {
           label: 'Identity sources',
