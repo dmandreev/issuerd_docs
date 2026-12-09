@@ -1,13 +1,14 @@
 ---
 title: "Privacy Policy"
-description: "How issuerd.org handles data: no cookies, no trackers, one functional theme preference in your browser's local storage, and cookieless infrastructure metrics via Cloudflare."
+description: "How issuerd.org handles data: no cookies or cross-site tracking, functional browser storage, and aggregate infrastructure and campaign metrics via Cloudflare."
 ---
 
-**Last Updated: October 2, 2026**
+**Last Updated: December 9, 2026**
 
 At issuerd.org, we are deeply committed to privacy, transparency, and data
-minimization. This website is a static informational resource hosted on
-[Cloudflare Pages](https://pages.cloudflare.com).
+minimization. This website is an informational resource hosted on
+[Cloudflare Pages](https://pages.cloudflare.com), with static documentation
+and a small allowlisted campaign-redirect function.
 
 This Privacy Policy explains how we handle technical infrastructure data. We
 do not use cookies, we do not track you across the web, and we do not collect
@@ -91,6 +92,13 @@ The data categories involved are:
   privacy-preserving: it uses **no cookies and no client-side state**, does
   not fingerprint visitors, and does not make full IP addresses available
   to us.
+- **Campaign redirects:** When you open an allowlisted `/r/<campaign>` link,
+  the redirect function records only the campaign slug, target category, and
+  event timestamp in Cloudflare Workers Analytics Engine. It does not record
+  your IP address, user agent, cookies, GitHub identity, or any other personal
+  identifier in that event. Campaign destinations are fixed in source code;
+  arbitrary redirect targets are not accepted. We use these aggregate counts
+  to understand which engineering resources are useful.
 - **Security Processing:** Transient edge processing of connection data
   (including IP addresses) by Cloudflare for delivery, bot mitigation, and
   DDoS protection, limited to what is technically necessary.
@@ -177,7 +185,8 @@ requirements. The "Last Updated" date above indicates the current version.
 
 ---
 
-*This policy reflects our current technical setup — a static site with no
-cookies, only strictly functional browser storage, and cookieless aggregate
-analytics — and should be reviewed by qualified legal counsel if issuerd.org
-begins collecting personal data in any form.*
+*This policy reflects our current technical setup — static documentation with
+an allowlisted redirect function, no cookies, only strictly functional browser
+storage, and aggregate analytics without personal identifiers — and should be
+reviewed by qualified legal counsel if issuerd.org begins collecting personal
+data in any form.*

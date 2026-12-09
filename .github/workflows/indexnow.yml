@@ -1,0 +1,38 @@
+name: IndexNow
+
+on:
+  check_run:
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: indexnow-${{ github.event.check_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    if: >-
+      github.event.check_run.app.slug == 'cloudflare-workers-and-pages' &&
+      github.event.check_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Submit changed documentation URLs after Cloudflare Pages deployment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHECK_SUITE_ID: ${{ github.event.check_run.check_suite.id }}
+        run: |
+          suite=$(gh api "repos/${{ github.repository }}/check-suites/$CHECK_SUITE_ID")
+          branch=$(jq -r '.head_branch // empty' <<<"$suite")
+          if [ "$branch" != "main" ]; then
+            echo "Skipping deployment for branch: $branch"
+            exit 0
+          fi
+          before=$(jq -r '.before // empty' <<<"$suite")
+          after=$(jq -r '.after // empty' <<<"$suite")
+          test -n "$after"
+          node scripts/indexnow.mjs --before "$before" --after "$after" --submit
