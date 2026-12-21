@@ -75,8 +75,9 @@ authentication by default.
   <Card title="SPIFFE workload identity (preview)" icon="padlock">
     Opt-in <a href="/spiffe-jwt-client-auth/">SPIFFE JWT-SVID client authentication</a>
     with exact provider/subject mappings, CA-verified trust bundles, replay controls,
-    and cluster-aware cache policy. X509-SVID, WIT-SVID, mTLS, and SPIRE replacement
-    are outside this preview.
+    and cluster-aware cache policy. X509-SVID, WIT-SVID, and SPIRE replacement are
+    outside this preview; <a href="/security/#mtls-client-authentication-and-certificate-bound-tokens">OAuth mTLS</a>
+    is documented separately.
   </Card>
   <Card title="Federation &amp; MFA included" icon="padlock">
     LDAP, Active Directory, and Kerberos/SPNEGO user federation; identity brokering
@@ -84,6 +85,26 @@ authentication by default.
     phishing-resistant MFA, and email-code
     login. No enterprise edition — everything is in the open repository.
   </Card>
+</CardGrid>
+
+## New in v0.4.0
+
+<CardGrid>
+  <LinkCard
+    title="FAPI 2.0 & mTLS"
+    href="/security/"
+    description="Opt-in FAPI 2.0 Security Profile and Message Signing, direct-TLS mTLS client authentication, and certificate-bound tokens. Six generic FAPI plans pass self-hosted tests; this is engineering evidence, not OIDF certification."
+  />
+  <LinkCard
+    title="OIDC Agent Skill"
+    href="https://github.com/issuerd/issuerd/tree/main/skills/add-issuerd-oidc"
+    description="Guide supported coding agents through an OIDC integration and verify it with a disposable Docker smoke test. Install with npx skills add issuerd/issuerd --skill add-issuerd-oidc."
+  />
+  <LinkCard
+    title="v0.4.0 release notes"
+    href="https://github.com/issuerd/issuerd/releases/tag/v0.4.0"
+    description="Context7 documentation indexing, MCP Registry metadata, DPoP/PAR/TLS hardening, dependency security updates, signed archives, and multi-architecture container images."
+  />
 </CardGrid>
 
 ## Free and open source

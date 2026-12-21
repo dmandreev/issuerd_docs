@@ -574,7 +574,7 @@ deletion — registered clients are notified:
 
 ### DPoP sender-constraining
 
-DPoP (RFC 9449; mTLS deferred) binds tokens to a client key (`crates/issuerd-server/src/dpop.rs`):
+DPoP (RFC 9449) binds tokens to a client key (`crates/issuerd-server/src/dpop.rs`):
 presenting a `DPoP` proof at the token endpoint binds the issued access token (`cnf.jkt` claim,
 `token_type: DPoP`). At userinfo, a bound token must be presented with the `DPoP` scheme plus a
 fresh proof whose thumbprint matches and whose `ath` ties it to the token — otherwise 401 with a
@@ -587,7 +587,46 @@ nonces (RFC 9449 §8/§9) are available as an opt-in strict mode (`[dpop.nonce]`
 header (`dpop-nonce:{realm}:{nonce}` cache entries with the configured TTL), and in `"required"`
 mode a proof without a live nonce is rejected with the RFC `use_dpop_nonce` challenge — a
 captured proof can no longer be replayed even with a freshly minted `iat`/`jti`. See
-[configuration.md](/configuration/) — "[dpop]".
+[configuration.md](/configuration/) — "[dpop]". Query and fragment parts of
+`htu` are ignored during endpoint comparison as RFC 9449 requires. A verified
+PAR proof or an explicit `dpop_jkt` binds the authorization code to the same
+key that must be proved at redemption.
+
+### mTLS client authentication and certificate-bound tokens
+
+`[tls.mtls]` optionally or mandatorily verifies certificates on the direct
+rustls listener. `[tls.mtls_alias]` provides a separate port, requiring a
+certificate at handshake by default and permitting an explicit `optional`
+handshake mode for anonymous TLS-version/cipher probes. Optional negotiation
+does not bypass OAuth authentication or certificate-bound-token checks.
+Discovery advertises only the applicable protocol endpoints through
+`mtls_endpoint_aliases`. Client certificates come from the actual TLS session;
+proxy-supplied certificate headers are not an identity source.
+
+Clients use `client-x509` with `tls_client_auth` (CA chain plus exactly one
+registered subject-DN/SAN selector) or `self_signed_tls_client_auth` (exact
+registered `x5c` plus matching public-JWK key fields), with no shared-secret
+fallback. The declared method must agree with `client-x509`; inconsistent
+shared-secret or public-client models are rejected at request time. Enabling
+`tls_client_certificate_bound_access_tokens` puts
+`cnf.x5t#S256` on access and refresh tokens. UserInfo and refresh require the
+matching certificate, and discovery advertises only configured certificate
+methods, binding support, and aliases. See [configuration.md](/configuration/)
+for listener and registration settings. SPIFFE X509-SVID support is a separate,
+unrelated boundary and is not implied by OAuth mTLS support.
+
+### FAPI 2.0 realm policy
+
+The realm attribute `fapi_profile=security-profile` or `message-signing`
+enables confidential private-key/certificate clients, restricted grants,
+required PAR, code-only PKCE S256 browser flows, short authorization codes,
+and sender-constrained tokens. Message Signing adds JAR/JARM and strict
+request-object lifetime and audience checks. FAPI refresh tokens are not
+routinely rotated; confidential clients can rotate DPoP keys while access
+tokens remain bound to the current proof. A required ID-token signing failure
+fails issuance rather than returning a successful OpenID Connect response
+without the token. The default `disabled` setting keeps legacy realm behavior. See [the FAPI conformance harness](https://github.com/issuerd/issuerd/blob/main/tests/conformance/FAPI20.md)
+for the generic verification matrix and its evidence boundaries.
 
 ### PKCE
 

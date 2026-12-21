@@ -161,7 +161,7 @@ List-valued keys (`cors.allowed_origins`, `proxy.trusted_proxies`, `cluster.redi
 
 ### Building the release binary
 
-Prerequisites: Rust 1.95+ toolchain and Node.js 20+ (for the embedded consoles). From the repository root:
+Prerequisites: Rust 1.95+ toolchain (MSRV; 1.100.1 is pinned in `rust-toolchain.toml`) and Node.js 20+ (for the embedded consoles). From the repository root:
 
 ```bash
 # 1. Build the web client first — release builds FAIL if webclientsrc/dist is

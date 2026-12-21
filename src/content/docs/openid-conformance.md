@@ -39,10 +39,10 @@ The accepted hosted evidence totals **33 plan invocations and 524 finished modul
 
 ## The self-hosted engineering matrix
 
-The broader continuous matrix runs 43 plan invocations covering Config, Basic, Implicit, Hybrid, Form Post, Dynamic and 3rd-Party-Init across response types, plus all four logout profiles. The latest full run recorded in the repository was on **2026-11-14** with suite `release-v5.3.4`:
+The broader continuous matrix runs 43 plan invocations covering Config, Basic, Implicit, Hybrid, Form Post, Dynamic and 3rd-Party-Init across response types, plus all four logout profiles. The latest full run recorded in the repository was on **2026-12-07** with suite `release-v5.3.4`:
 
 - 43 plan invocations and 612 test modules;
-- more than 31,000 evaluated conditions;
+- 31,968 successful conditions;
 - **zero unexpected failures and zero unexpected warnings**;
 - all plan runners reporting `all plans OK`.
 
@@ -103,6 +103,6 @@ cd tests/conformance/conformance-suite && git checkout release-v5.3.4 && cd -
 ./tests/conformance/run.sh
 ```
 
-Results land under the gitignored `tests/conformance/results/`: per-plan HTML reports, JSON exports, and raw runner logs. Release packages additionally include a conformance-evidence archive. For the complete topology, expected-result policy, and standalone rotation command, see the [conformance guide](https://github.com/issuerd/issuerd/blob/main/tests/conformance/README.md). For the broader protocol and deployment context, see the [project README](https://github.com/issuerd/issuerd/blob/main/README.md).
+Results land under the gitignored `tests/conformance/results/`: per-plan HTML reports, JSON exports, and raw runner logs. Release packages additionally include a conformance-evidence archive. For the complete topology, expected-result policy, and standalone rotation command, see the [conformance guide](https://github.com/issuerd/issuerd/blob/main/tests/conformance/README.md). Generic FAPI 2.0 Security Profile and Message Signing runs use the separate [FAPI harness](https://github.com/issuerd/issuerd/blob/main/tests/conformance/FAPI20.md); its six-plan self-hosted matrix is engineering evidence, not an OIDF FAPI certification. For the broader protocol and deployment context, see the [project README](https://github.com/issuerd/issuerd/blob/main/README.md).
 
 The useful outcome of this process is not a badge in isolation. It is a repeatable chain from source revision to test environment, raw evidence, review, and a narrowly truthful certification claim.
