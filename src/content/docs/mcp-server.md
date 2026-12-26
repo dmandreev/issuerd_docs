@@ -379,6 +379,33 @@ and business failures use `isError:true`; unknown tools and malformed JSON-RPC
 messages are protocol errors. JSON responses are used for terminal results;
 the test matrix also covers SSE from an SSE-configured service.
 
+## ID-JAG receiver preview
+
+The opt-in receiver for MCP Enterprise-Managed Authorization `2026-07-28`
+accepts a typed ID-JAG from a confidential client's one trusted OIDC provider
+and resolves only a prelinked local user. It applies local optional-only MCP
+scope policy and single-use assertion replay protection, then issues a
+transient-session access token capped by both the assertion and realm TTL.
+There is no refresh token, ID token, browser cookie, JIT provisioning, or DCR
+self-enablement.
+
+For this lane, signed `resource` must equal the canonical realm MCP URL. The
+access token has `aud=[client_id, resource]` and resource provenance; the
+response also returns `resource`. A typed generic no-resource lane omits it.
+Signed `cnf.jkt` requires the same DPoP key at redemption. Strict
+`require_dpop=true` then enforces that key on every MCP request. Explicit
+`require_dpop=false` supports the stock SDK Bearer compatibility profile.
+Certificate-bound issuance and resource checks preserve `cnf.x5t#S256`.
+
+Session revocation, disabled user/client, realm `not_before`, and explicit token
+revocation take effect through the ordinary MCP gates. Replay counters use the
+shared cache and fail closed; in-memory/JSON replay state is process-local, so
+shared Redis `noeviction` is required for cross-node guarantees.
+
+Configuration, prelink management, trust boundaries, error behavior, and the
+Bearer/DPoP acceptance commands are in
+[ID-JAG receiver preview](https://github.com/issuerd/issuerd/blob/main/examples/mcp-admin/ID_JAG.md).
+
 ## External TypeScript client and rigs
 
 `examples/mcp-admin/` contains the pinned official TypeScript SDK 2.4.0 client
@@ -426,7 +453,15 @@ runners remove their own projects and volumes on exit. See
 [`examples/mcp-admin/README.md`](https://github.com/issuerd/issuerd/blob/main/examples/mcp-admin/README.md) for interactive
 commands, lab-only credentials, and the evidence schema.
 
-The nightly `heavy.yml` workflow runs the same npm checks and all three rigs.
+The ID-JAG runners additionally cover the official stock SDK Bearer provider,
+a subclass using the SDK DPoP hook, and two-node replay/revocation:
+
+```bash
+./examples/mcp-admin/scripts/e2e-id-jag-local.sh
+./examples/mcp-admin/scripts/e2e-id-jag-compose.sh
+```
+
+The nightly `heavy.yml` workflow runs the same npm checks and all three existing rigs plus the ID-JAG runners.
 Ordinary `cargo test` does not require npm.
 
 ## Other clients and current limits

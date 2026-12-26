@@ -87,23 +87,23 @@ authentication by default.
   </Card>
 </CardGrid>
 
-## New in v0.4.0
+## New in v0.5.0
 
 <CardGrid>
   <LinkCard
-    title="FAPI 2.0 & mTLS"
-    href="/security/"
-    description="Opt-in FAPI 2.0 Security Profile and Message Signing, direct-TLS mTLS client authentication, and certificate-bound tokens. Six generic FAPI plans pass self-hosted tests; this is engineering evidence, not OIDF certification."
+    title="ID-JAG receiver preview"
+    href="/agentic-iam-mcp/#enterprise-managed-id-jag-receiver-preview"
+    description="Opt-in redemption of enterprise-issued assertions by confidential clients for prelinked local users, with single-use replay protection and DPoP/mTLS resource gates. Preview only: no issuer-side ID-JAG or certification claim."
   />
   <LinkCard
-    title="OIDC Agent Skill"
-    href="https://github.com/issuerd/issuerd/tree/main/skills/add-issuerd-oidc"
-    description="Guide supported coding agents through an OIDC integration and verify it with a disposable Docker smoke test. Install with npx skills add issuerd/issuerd --skill add-issuerd-oidc."
+    title="Bounded Token Exchange authority"
+    href="/client-integration/"
+    description="Exchanged access tokens, including repeated and impersonation exchanges, now expire no later than their subject token; a shorter realm TTL still applies."
   />
   <LinkCard
-    title="v0.4.0 release notes"
-    href="https://github.com/issuerd/issuerd/releases/tag/v0.4.0"
-    description="Context7 documentation indexing, MCP Registry metadata, DPoP/PAR/TLS hardening, dependency security updates, signed archives, and multi-architecture container images."
+    title="v0.5.0 release notes"
+    href="https://github.com/issuerd/issuerd/releases/tag/v0.5.0"
+    description="Prelinked external identities, enterprise-managed authorization receiver preview, and bounded Token Exchange authority."
   />
 </CardGrid>
 

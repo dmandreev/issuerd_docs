@@ -642,6 +642,17 @@ Environment equivalents include `ISSUERD_MCP__ENABLED`,
 `ISSUERD_MCP__INVOCATION_RATE_LIMIT_PER_MINUTE`, and
 `ISSUERD_MCP__STEP_UP__ENABLED`.
 
+The ID-JAG receiver uses realm/client/provider metadata rather than a new
+server-wide feature flag. A confidential client opts in through
+`oauth2.jwt.authorization.grant.enabled=true` and exactly one provider alias in
+`oauth2.jwt.authorization.grant.idp`. The provider must enable
+`jwtAuthorizationGrantEnabled`, prohibit assertion reuse, and supply an exact
+HTTPS `issuer` plus discovery or `jwksUrl`. Private IdPs use the explicit
+`allow_private_identity_providers` and `extra_ca_bundle` outbound settings.
+Canonical MCP requires exact signed `resource`; strict and Bearer
+interoperability profiles follow the same `require_dpop` setting. See
+[ID-JAG receiver preview](https://github.com/issuerd/issuerd/blob/main/examples/mcp-admin/ID_JAG.md).
+
 The document advertises the realm issuer URL as the authorization server, only
 `mcp:read` as the minimal basic scope, the actual DPoP requirement, and the
 DPoP proof-signing algorithms (identical to

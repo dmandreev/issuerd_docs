@@ -39,7 +39,7 @@ The accepted hosted evidence totals **33 plan invocations and 524 finished modul
 
 ## The self-hosted engineering matrix
 
-The broader continuous matrix runs 43 plan invocations covering Config, Basic, Implicit, Hybrid, Form Post, Dynamic and 3rd-Party-Init across response types, plus all four logout profiles. The latest full run recorded in the repository was on **2026-12-07** with suite `release-v5.3.4`:
+The broader continuous matrix runs 43 plan invocations covering Config, Basic, Implicit, Hybrid, Form Post, Dynamic and 3rd-Party-Init across response types, plus all four logout profiles. The latest full run recorded in the repository was on **2026-12-26** against Issuerd `6e5dce4` with suite `release-v5.3.6`:
 
 - 43 plan invocations and 612 test modules;
 - 31,968 successful conditions;
@@ -99,7 +99,7 @@ The self-hosted runner clones the pinned suite, builds the environment, generate
 
 ```bash
 git clone https://gitlab.com/openid/conformance-suite.git tests/conformance/conformance-suite
-cd tests/conformance/conformance-suite && git checkout release-v5.3.4 && cd -
+cd tests/conformance/conformance-suite && git checkout release-v5.3.6 && cd -
 ./tests/conformance/run.sh
 ```
 
