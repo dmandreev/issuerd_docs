@@ -69,6 +69,10 @@ export default defineConfig({
           label: 'First steps',
           items: [
             { slug: 'getting-started', label: 'Getting started' },
+            {
+              label: 'OIDC Agent Skill',
+              link: 'https://github.com/issuerd/issuerd/tree/main/skills/add-issuerd-oidc',
+            },
             { slug: 'configuration' },
             { slug: 'provisioning' },
           ],

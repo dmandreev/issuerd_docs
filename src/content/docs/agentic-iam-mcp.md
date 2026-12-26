@@ -53,9 +53,18 @@ Semantics that matter for agent workloads:
 - **The subject token's own `aud` must contain the requesting client** (Keycloak's semantics, unconditional): a client may only exchange a token that was issued for it — string or array `aud`, in both modes — or the exchange fails with `invalid_grant`. (The former opt-in `require_requester_in_subject_aud` attribute was removed; leftover attributes in stored realms/clients are ignored.)
 - **DPoP binding survives the exchange.** If the request carries a proof, the exchanged token's `cnf.jkt` is the request key — the agent's downstream credential is bound to the same key as its login token.
 - **Revoked subject tokens are rejected** (RFC 7009 blocklist, the same check userinfo and introspection use), and every exchange emits `token_exchange` / `token_exchange_error` events for audit.
+- **Authority cannot outlive its subject token.** Internal, repeated, and impersonation exchanges cap the new `exp` at the subject token's `exp`; a shorter realm TTL still wins, and `expires_in` is computed from the issued claims.
 - **Delegation (`actor_token` / nested `act` chains) is deliberately rejected** at protocol validation, as are non-access-token subject/requested token types. The model is attenuation, not delegation chains.
 
 Implementation: `crates/issuerd-server/src/routes/token_exchange.rs`.
+
+### Enterprise-managed ID-JAG receiver preview
+
+The built-in MCP endpoint also has an opt-in receiver for MCP Enterprise-Managed Authorization `2026-07-28`, based on `draft-ietf-oauth-identity-assertion-authz-grant-04`. This is a separate trust path from RFC 8693 attenuation: an enterprise IdP issues a typed assertion, and a confidential receiving client redeems it without an interactive browser flow.
+
+The trust boundary is explicit on both sides. The client is bound to one administrator-configured OIDC provider, and the external subject must already be linked to a local user through Admin REST, provisioning, or trusted partial import. Issuerd verifies the typed signature, exact issuer/audience/client/resource, time window, signed `cnf.jkt` continuity, scope narrowing, and single-use `jti`. It never guesses an account from email and never lets DCR self-enable the grant.
+
+The resulting local token has a transient session and expires no later than the assertion and realm TTL. The MCP lane requires exact canonical resource and returns `aud=[client_id, resource]`; no refresh token, ID token, or browser cookie is issued. Stock SDK Bearer compatibility and strict DPoP/mTLS sender constraining use their existing resource gates. Replay state is distributed in shared Redis for multi-node deployments and fails closed when unavailable. See [ID-JAG receiver preview](https://github.com/issuerd/issuerd/blob/main/examples/mcp-admin/ID_JAG.md) for configuration and acceptance.
 
 ## End-to-end flow
 

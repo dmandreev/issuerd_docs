@@ -380,6 +380,7 @@ the map later does not update an existing client, even under a new provision mar
 | `realm_roles` | list\<string\> | `[]` | Realm role names to assign. Unknown roles are skipped with a warning. |
 | `groups` | list\<string\> | `[]` | Group names to join. Unknown groups are skipped with a warning. |
 | `attributes` | map\<string, list\<string\>\> | `{}` | Multi-valued user attributes. |
+| `federated_identities` | list | `[]` | Prelinked external identities for brokering and ID-JAG. Each entry has `provider`, `external_subject`, and optional `external_username`; no token field is accepted. |
 
 ```yaml
 users:
@@ -394,7 +395,17 @@ users:
     groups: [developers]
     attributes:
       department: [engineering]
+    federated_identities:
+      - provider: enterprise
+        external_subject: external-subject-from-the-idp
+        external_username: alice
 ```
+
+Identity links are applied after users and identity providers. For ID-JAG the
+selected provider must also enable `jwtAuthorizationGrantEnabled`, disallow
+assertion reuse, and the receiving confidential client must name exactly that
+provider in `oauth2.jwt.authorization.grant.idp`. See
+[ID-JAG trust and prelink configuration](https://github.com/issuerd/issuerd/blob/main/examples/mcp-admin/ID_JAG.md#prelinked-subjects).
 
 ### identity_providers
 
