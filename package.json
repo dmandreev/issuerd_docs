@@ -17,5 +17,10 @@
     "@wave-rf/starlight-llm-tools": "^0.3.1",
     "astro": "^7.3.3",
     "sharp": "^0.35.4"
+  },
+  "overrides": {
+    "css-select": "7.0.0",
+    "css-what": "8.1.0",
+    "domutils": "4.1.2"
   }
 }
